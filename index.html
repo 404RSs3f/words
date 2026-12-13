@@ -16,6 +16,9 @@ h1{font-size:44px;margin:12px 0;text-align:center}
 p{color:var(--mute);margin:8px 0;text-align:center}
 button,input,textarea{font:inherit;color:inherit;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px}
 input,textarea{width:100%}
+a.go{display:block;text-align:center;text-decoration:none;border-radius:12px;padding:12px}
+select{font:inherit;width:100%;padding:12px;margin-top:8px}
+summary{padding:12px 0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
 .opt{text-align:left;font-size:19px;min-height:76px}
 .opt small{display:block;font-size:13px;color:var(--mute)}
@@ -34,7 +37,7 @@ nav [aria-current=page]{color:var(--main);font-weight:700}
 </head>
 <body>
 <main id="app"></main>
-<nav><button data-tab="quiz">练习</button><button data-tab="dict">词典</button><button data-tab="lib">词库</button></nav>
+<nav><button data-tab="quiz">练习</button><button data-tab="dict">词典</button><button data-tab="tr">翻译</button></nav>
 <script>
 const BASE=`礼物|gift/present|cadeau|プレゼント/贈り物|プレゼント/おくりもの
 旅行|travel/trip|voyage|旅行|りょこう
@@ -57,6 +60,7 @@ const BASE=`礼物|gift/present|cadeau|プレゼント/贈り物|プレゼント
 早上|morning|matin|朝|あさ
 喜欢|like|aimer|好き|すき`;
 const LANG=[["en","英语","en-US"],["fr","法语","fr-FR"],["ja","日语","ja-JP"]];
+const ALL=[["zh","中文","zh-CN"],...LANG];
 const KEY="trilingual-v1";
 let data={custom:[],prog:{}};
 try{data=JSON.parse(localStorage.getItem(KEY))||data}catch(e){}
@@ -65,7 +69,7 @@ const parse=t=>t.split("\n").map(l=>l.split(/[|｜]/).map(s=>s.trim())).filter(a
 const words=()=>[...new Map([...parse(BASE),...data.custom].map(w=>[w.zh,w])).values()];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const mix=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
-const forms=w=>LANG.flatMap(([k,name,code])=>w[k].split("/").map(t=>({t:t.trim(),name,code})));
+const forms=(w,skip)=>ALL.filter(l=>l[0]!=skip).flatMap(([k,name,code])=>w[k].split("/").map(t=>({t:t.trim(),name,code})));
 const app=document.getElementById("app");
 let queue=[],q,done=false,total=0;
 function say(t,code){if(!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=code;speechSynthesis.speak(u)}
@@ -79,10 +83,11 @@ function next(){
  const w=queue.shift();done=false;
  if(!w){app.innerHTML=`<h1>${total?"完成":"都复习过了"}</h1><p>${total?`本轮练了 ${total} 个词`:"今天没有到期的词"}</p><button class="go" id="again">随便再练一轮</button>`;
   document.getElementById("again").onclick=()=>{queue=mix(words()).slice(0,10);total=queue.length;next()};return}
- const right=forms(w),used=new Set(right.map(f=>f.t.toLowerCase()));
- const wrong=mix(words().filter(x=>x.zh!=w.zh).flatMap(forms)).filter(f=>!used.has(f.t.toLowerCase())&&used.add(f.t.toLowerCase())).slice(0,Math.max(3,8-right.length));
+ const [from,fname,code]=mix(ALL)[0],mine=w[from].split("/");
+ const right=forms(w,from),used=new Set(right.map(f=>f.t.toLowerCase()));
+ const wrong=mix(words().filter(x=>x.zh!=w.zh&&!x[from].split("/").some(t=>mine.includes(t))).flatMap(x=>forms(x,from))).filter(f=>!used.has(f.t.toLowerCase())&&used.add(f.t.toLowerCase())).slice(0,Math.max(3,8-right.length));
  q={w,opts:mix([...right.map(f=>({...f,ok:true})),...wrong])};
- app.innerHTML=`<p>选出所有正确答案　还剩 ${queue.length+1} 题</p><h1>${esc(w.zh)}</h1><div class="grid">${q.opts.map((o,i)=>`<button class="opt" data-i="${i}" aria-pressed="false">${esc(o.t)}<small>${o.name}</small></button>`).join("")}</div><button class="go" id="check" disabled>确认答案</button><div id="after"></div>`;
+ app.innerHTML=`<p>${fname}　选出所有正确答案　还剩 ${queue.length+1} 题</p><h1>${esc(mine.join(" / "))}</h1><p><button data-say="${esc(from=="ja"&&w.kana?w.kana.split("/")[0]:mine[0])}" data-code="${code}" aria-label="发音">🔊</button></p><div class="grid">${q.opts.map((o,i)=>`<button class="opt" data-i="${i}" aria-pressed="false">${esc(o.t)}<small>${o.name}</small></button>`).join("")}</div><button class="go" id="check" disabled>确认答案</button><div id="after"></div>`;
  const btns=[...app.querySelectorAll(".opt")],check=document.getElementById("check");
  btns.forEach(b=>b.onclick=()=>{if(done){const o=q.opts[b.dataset.i];say(o.t,o.code);return}b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!="true");check.disabled=!btns.some(x=>x.getAttribute("aria-pressed")=="true")});
  check.onclick=()=>{
@@ -96,20 +101,29 @@ function next(){
  };
 }
 function dict(){
- app.innerHTML=`<input id="s" type="search" placeholder="搜中文、English、Français、日本語"><div id="list"></div>`;
+ app.innerHTML=`<input id="s" type="search" placeholder="搜中文、English、Français、日本語"><details id="more"><summary>我的词库：添加、备份</summary><div id="mine"></div></details><div id="list"></div>`;
+ lib();
  const draw=v=>{const n=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");const r=words().filter(w=>n([w.zh,w.en,w.fr,w.ja,w.kana].join(" ")).includes(n(v.trim())));document.getElementById("list").innerHTML=r.map(card).join("")||"<p>没有找到，可以去“词库”里添加</p>"};
  document.getElementById("s").oninput=e=>draw(e.target.value);draw("");
 }
 function lib(msg=""){
  const all=words(),known=all.filter(w=>(data.prog[w.zh]?.level||0)>=3).length;
- app.innerHTML=`<p>共 ${all.length} 个词，已掌握 ${known} 个</p><p>每行一个词：中文|英语|法语|日语|假名</p><textarea id="t" rows="5" placeholder="苹果|apple|pomme|りんご|りんご"></textarea><button class="go" id="add">添加单词</button><p id="msg" role="status">${msg}</p><p>备份：把下面的文字复制到备忘录。换设备时粘贴回来，点恢复。</p><textarea id="b" rows="4">${esc(JSON.stringify(data))}</textarea><button class="go" id="restore">恢复备份</button>`;
+ document.getElementById("mine").innerHTML=`<p>共 ${all.length} 个词，已掌握 ${known} 个</p><p>每行一个词：中文|英语|法语|日语|假名</p><textarea id="t" rows="5" placeholder="苹果|apple|pomme|りんご|りんご"></textarea><button class="go" id="add">添加单词</button><p id="msg" role="status">${msg}</p><p>备份：把下面的文字复制到备忘录。换设备时粘贴回来，点恢复。</p><textarea id="b" rows="4">${esc(JSON.stringify(data))}</textarea><button class="go" id="restore">恢复备份</button>`;
  const el=id=>document.getElementById(id);
- el("add").onclick=()=>{const n=parse(el("t").value);if(!n.length){el("msg").textContent="格式不对：至少要有中文、英语、法语、日语四项";return}data.custom.push(...n);save();lib(`已添加 ${n.length} 个词`)};
- el("restore").onclick=()=>{try{const d=JSON.parse(el("b").value);if(!Array.isArray(d.custom)||!d.prog)throw 0;data=d;save();lib("已恢复")}catch(e){el("msg").textContent="备份内容不完整，请整段复制"}};
+ el("add").onclick=()=>{const n=parse(el("t").value);if(!n.length){el("msg").textContent="格式不对：至少要有中文、英语、法语、日语四项";return}data.custom.push(...n);save();dict();lib(`已添加 ${n.length} 个词`);el("more").open=true};
+ el("restore").onclick=()=>{try{const d=JSON.parse(el("b").value);if(!Array.isArray(d.custom)||!d.prog)throw 0;data=d;save();dict();lib("已恢复");el("more").open=true}catch(e){el("msg").textContent="备份内容不完整，请整段复制"}};
 }
-function show(tab){document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-current",b.dataset.tab==tab?"page":"false"));({quiz:start,dict,lib:()=>lib()})[tab]();scrollTo(0,0)}
+function tr(){
+ app.innerHTML=`<textarea id="x" rows="6" placeholder="输入要翻译的句子"></textarea><select id="to" aria-label="翻译成"><option value="en">翻成英语</option><option value="fr">翻成法语</option><option value="ja">翻成日语</option><option value="zh-CN">翻成中文</option></select><a class="go" id="g" target="_blank" rel="noopener">用 Google 翻译</a><a class="go" id="y" target="_blank" rel="noopener" href="https://fanyi.youdao.com/">复制句子并打开有道</a><p>翻译需要联网。有道打开后长按粘贴，并在那里选语言。</p>`;
+ const x=document.getElementById("x"),to=document.getElementById("to"),g=document.getElementById("g");
+ const link=()=>g.href=`https://translate.google.com/?sl=auto&tl=${to.value}&op=translate&text=${encodeURIComponent(x.value)}`;
+ x.oninput=to.onchange=link;link();
+ document.getElementById("y").onclick=()=>{navigator.clipboard?.writeText(x.value).catch(()=>{})};
+}
+function show(tab){document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-current",b.dataset.tab==tab?"page":"false"));({quiz:start,dict,tr})[tab]();scrollTo(0,0)}
 document.addEventListener("click",e=>{const s=e.target.closest("[data-say]");if(s)say(s.dataset.say,s.dataset.code);const t=e.target.closest("[data-tab]");if(t)show(t.dataset.tab)});
 show("quiz");
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
 </html>
