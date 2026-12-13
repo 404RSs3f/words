@@ -40,6 +40,10 @@ nav [aria-current=page]{color:var(--main);font-weight:700}
 @keyframes pop{from{transform:scale(0)}}
 @keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.big{text-align:center;padding:28px 12px;animation:pop .3s}
+.big b{display:block;font-size:56px;line-height:1.25;overflow-wrap:anywhere;color:var(--no)}
+.big strong{display:block;font-size:44px}
+.big span{color:var(--mute);font-size:22px}
 </style>
 </head>
 <body>
@@ -76,7 +80,7 @@ const parse=t=>t.split("\n").map(l=>l.split(/[|｜]/).map(s=>s.trim())).filter(a
 const words=()=>[...new Map([...parse(BASE),...data.custom].map(w=>[w.zh,w])).values()];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const mix=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
-const forms=(w,skip)=>ALL.filter(l=>l[0]!=skip).flatMap(([k,name,code])=>w[k].split("/").map(t=>({t:t.trim(),name,code,zh:w.zh})));
+const forms=(w,skip)=>ALL.filter(l=>l[0]!=skip).flatMap(([k,name,code])=>w[k].split("/").map(t=>({t:t.trim(),name,code,zh:w.zh,kana:name=="日语"?w.kana:""})));
 const app=document.getElementById("app");
 let queue=[],q,done=false,total=0,kanaOn=false;
 const hira=s=>s.replace(/\s/g,"").replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
@@ -112,18 +116,19 @@ function next(){
    if(!picked&&!o.ok)return;
    const type=o.ok?"miss":"bad";mark(o,type);b.classList.add("no");
    b.querySelector("small").textContent=o.name+(o.ok?"　漏选":"　选错");
-   notes.push(`<div class="row"><span>${o.ok?"漏了":"错选"} <b>${esc(o.t)}</b><small>（${o.name}）</small></span><span>${esc(o.zh)}</span></div>`)});
+   notes.push(`<div class="word big"><span>${o.ok?"漏选":"选错"}</span><b>${esc(o.t)}</b><strong>${esc(o.zh)}</strong><span>［${o.name}${o.kana&&o.kana!=o.t?"　"+esc(o.kana):""}］</span><p><button data-say="${esc(o.kana?o.kana.split("/")[0]:o.t)}" data-code="${o.code}" aria-label="发音">🔊</button></p></div>`)});
   if(!kana.hidden&&!readings.map(hira).includes(hira(kana.value))){
    mark({t:w.ja,name:"日语假名",zh:w.zh},"bad");
-   notes.push(`<div class="row"><span>假名写错：你写的是 ${esc(kana.value)}</span><b>${esc(readings.join(" / "))}</b></div>`)}
+   notes.push(`<div class="word big"><span>假名写错：${esc(kana.value)}</span><b>${esc(readings.join(" / "))}</b><strong>${esc(w.zh)}</strong><span>［日语　${esc(w.ja)}］</span></div>`)}
   const all=!notes.length;
   const level=all?Math.min((data.prog[w.zh]?.level||0)+1,5):0;
   data.prog[w.zh]={level,due:Date.now()+[0,1,2,4,7,15][level]*864e5};save();
   if(!all&&!w.retry)queue.push({...w,retry:true});
   kt.hidden=true;kana.disabled=true;
-  if(all){app.querySelector(".grid").hidden=true;kana.hidden=true}
+  const grid=app.querySelector(".grid");grid.hidden=true;kana.hidden=true;
   check.textContent="下一题";check.disabled=false;
-  document.getElementById("after").innerHTML=all?`<div class="tick" role="img" aria-label="全部正确">✓</div>`:`<div class="word">${notes.join("")}</div>${card(w)}`;
+  document.getElementById("after").innerHTML=all?`<div class="tick" role="img" aria-label="全部正确">✓</div>`:`${notes.join("")}<button class="go" id="peek">看选项</button>${card(w)}`;
+  const peek=document.getElementById("peek");if(peek)peek.onclick=()=>{grid.hidden=!grid.hidden;peek.textContent=grid.hidden?"看选项":"收起选项";if(!grid.hidden)grid.scrollIntoView()};
  };
 }
 function wrong(){
