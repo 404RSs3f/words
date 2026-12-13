@@ -6,6 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="三语单词">
 <title>三语单词</title>
+<link rel="apple-touch-icon" href="icon.png?v=2">
 <style>
 :root{color-scheme:light;--bg:#eef1f8;--card:#fff;--ink:#17203a;--mute:#687089;--line:#d5daea;--main:#3346b8;--ok:#14784a;--no:#b3332f}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10142a;--card:#1a2040;--ink:#e9ecfa;--mute:#9ba3c4;--line:#2e3761;--main:#8d9cff;--ok:#56cf95;--no:#ff8a85}}
@@ -44,6 +45,20 @@ nav [aria-current=page]{color:var(--main);font-weight:700}
 .big b{display:block;font-size:56px;line-height:1.25;overflow-wrap:anywhere;color:var(--no)}
 .big strong{display:block;font-size:44px}
 .big span{color:var(--mute);font-size:22px}
+:root{--bg:#fff;--card:#ffffffb8;--line:#8fa6d647;--main:#3b73f0;--mute:#868ca0}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1220;--card:#232941b8;--line:#aabbff33;--main:#6d97ff}}
+body{background:radial-gradient(90% 45% at 50% 30%,#3b73f014,transparent) fixed,var(--bg)}
+button,input,textarea,select,.word,a.go{border:5px solid var(--line);background-clip:padding-box;background-color:var(--card);border-radius:24px;box-shadow:0 8px 28px #46609a1a}
+.go{background-color:var(--main);border-color:#3b73f040;color:#fff;border-radius:99px}
+.opt[aria-pressed=true]{border:5px solid #3b73f099}
+.opt.ok{border:5px solid color-mix(in srgb,var(--ok) 60%,transparent)}
+.opt.no{border:5px solid color-mix(in srgb,var(--no) 60%,transparent)}
+button[data-say]{width:58px;height:58px;padding:0;border-radius:50%;display:inline-grid;place-items:center;flex:none}
+nav{background:var(--card);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+nav button{border:0;box-shadow:none;background:none}
+nav [aria-current=page]{color:var(--ink);text-decoration:underline 4px var(--ink);text-underline-offset:8px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px}
+.bar span{color:var(--mute);margin-left:auto}
 </style>
 </head>
 <body>
@@ -72,6 +87,7 @@ const BASE=`礼物|gift/present|cadeau|プレゼント/贈り物|プレゼント
 喜欢|like|aimer|好き|すき`;
 const LANG=[["en","英语","en-US"],["fr","法语","fr-FR"],["ja","日语","ja-JP"]];
 const ALL=[["zh","中文","zh-CN"],...LANG];
+const SP=`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3b73f0" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M7 9q3 3 0 6M13 5q7 7 0 14"/></svg>`;
 const KEY="trilingual-v1";
 let data={custom:[],prog:{}};
 try{data=JSON.parse(localStorage.getItem(KEY))||data}catch(e){}
@@ -86,7 +102,7 @@ let queue=[],q,done=false,total=0,kanaOn=false;
 const hira=s=>s.replace(/\s/g,"").replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
 function mark(o,type){data.errs||={};const k=o.name+"|"+o.t,e=data.errs[k]||={t:o.t,name:o.name,zh:o.zh,miss:0,bad:0};e[type]++}
 function say(t,code){if(!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=code;speechSynthesis.speak(u)}
-const card=w=>`<div class="word"><b>${esc(w.zh)}</b>${LANG.map(([k,n,c])=>`<div class="row"><span><small>${n}</small> ${esc(w[k])}${k=="ja"&&w.kana&&w.kana!=w.ja?`（${esc(w.kana)}）`:""}</span><button data-say="${esc(k=="ja"&&w.kana?w.kana.split("/")[0]:w[k].split("/")[0])}" data-code="${c}" aria-label="${n}发音">🔊</button></div>`).join("")}</div>`;
+const card=w=>`<div class="word"><b>${esc(w.zh)}</b>${LANG.map(([k,n,c])=>`<div class="row"><span><small>${n}</small> ${esc(w[k])}${k=="ja"&&w.kana&&w.kana!=w.ja?`（${esc(w.kana)}）`:""}</span><button data-say="${esc(k=="ja"&&w.kana?w.kana.split("/")[0]:w[k].split("/")[0])}" data-code="${c}" aria-label="${n}发音">${SP}</button></div>`).join("")}</div>`;
 function start(){
  const now=Date.now();
  queue=mix(words().filter(w=>(data.prog[w.zh]?.due||0)<=now)).slice(0,10);
@@ -100,7 +116,7 @@ function next(){
  const right=forms(w,from),used=new Set(right.map(f=>f.t.toLowerCase()));
  const wrong=mix(words().filter(x=>x.zh!=w.zh&&!x[from].split("/").some(t=>mine.includes(t))).flatMap(x=>forms(x,from))).filter(f=>!used.has(f.t.toLowerCase())&&used.add(f.t.toLowerCase())).slice(0,Math.max(3,8-right.length));
  q={w,opts:mix([...right.map(f=>({...f,ok:true})),...wrong])};
- app.innerHTML=`<p>${fname}　选出所有正确答案　还剩 ${queue.length+1} 题</p><h1>${esc(mine.join(" / "))}</h1><p><button data-say="${esc(from=="ja"&&w.kana?w.kana.split("/")[0]:mine[0])}" data-code="${code}" aria-label="发音">🔊</button></p><div class="grid">${q.opts.map((o,i)=>`<button class="opt" data-i="${i}" aria-pressed="false">${esc(o.t)}<small>${o.name}</small></button>`).join("")}</div><button id="kt" aria-pressed="false"></button><input id="kana" placeholder="用平假名写出日语读音" autocapitalize="off" autocorrect="off" hidden><div id="after"></div><button class="go" id="check" disabled>确认答案</button>`;
+ app.innerHTML=`<h1>${esc(mine.join(" / "))}</h1><p><button data-say="${esc(from=="ja"&&w.kana?w.kana.split("/")[0]:mine[0])}" data-code="${code}" aria-label="发音">${SP}</button></p><div class="grid">${q.opts.map((o,i)=>`<button class="opt" data-i="${i}" aria-pressed="false">${esc(o.t)}<small>${o.name}</small></button>`).join("")}</div><div class="bar"><button id="kt" aria-pressed="false"></button><span>还剩 ${queue.length+1} 题</span></div><input id="kana" placeholder="用平假名写出日语读音" autocapitalize="off" autocorrect="off" hidden><div id="after"></div><button class="go" id="check" disabled>确认答案</button>`;
  const btns=[...app.querySelectorAll(".opt")],check=document.getElementById("check");
  const readings=(w.kana||(/^[\u3040-\u30ff\/]+$/.test(w.ja)?w.ja:"")).split("/").filter(Boolean);
  const kana=document.getElementById("kana"),kt=document.getElementById("kt");
@@ -116,7 +132,7 @@ function next(){
    if(!picked&&!o.ok)return;
    const type=o.ok?"miss":"bad";mark(o,type);b.classList.add("no");
    b.querySelector("small").textContent=o.name+(o.ok?"　漏选":"　选错");
-   notes.push(`<div class="word big"><span>${o.ok?"漏选":"选错"}</span><b>${esc(o.t)}</b><strong>${esc(o.zh)}</strong><span>［${o.name}${o.kana&&o.kana!=o.t?"　"+esc(o.kana):""}］</span><p><button data-say="${esc(o.kana?o.kana.split("/")[0]:o.t)}" data-code="${o.code}" aria-label="发音">🔊</button></p></div>`)});
+   notes.push(`<div class="word big"><span>${o.ok?"漏选":"选错"}</span><b>${esc(o.t)}</b><strong>${esc(o.zh)}</strong><span>［${o.name}${o.kana&&o.kana!=o.t?"　"+esc(o.kana):""}］</span><p><button data-say="${esc(o.kana?o.kana.split("/")[0]:o.t)}" data-code="${o.code}" aria-label="发音">${SP}</button></p></div>`)});
   if(!kana.hidden&&!readings.map(hira).includes(hira(kana.value))){
    mark({t:w.ja,name:"日语假名",zh:w.zh},"bad");
    notes.push(`<div class="word big"><span>假名写错：${esc(kana.value)}</span><b>${esc(readings.join(" / "))}</b><strong>${esc(w.zh)}</strong><span>［日语　${esc(w.ja)}］</span></div>`)}
