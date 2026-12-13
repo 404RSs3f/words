@@ -33,11 +33,18 @@ summary{padding:12px 0}
 nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);padding:8px 8px calc(env(safe-area-inset-bottom) + 8px)}
 nav button{flex:1;border:0}
 nav [aria-current=page]{color:var(--main);font-weight:700}
+[hidden]{display:none!important}
+.tick{width:150px;height:150px;margin:32px auto;border-radius:50%;background:var(--ok);color:var(--card);font-size:90px;line-height:150px;text-align:center;animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+.opt.no{animation:shake .35s}
+#kana{margin-bottom:10px}
+@keyframes pop{from{transform:scale(0)}}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
 <body>
 <main id="app"></main>
-<nav><button data-tab="quiz">练习</button><button data-tab="dict">词典</button><button data-tab="tr">翻译</button></nav>
+<nav><button data-tab="quiz">练习</button><button data-tab="dict">词典</button><button data-tab="tr">翻译</button><button data-tab="wrong">错题本</button></nav>
 <script>
 const BASE=`礼物|gift/present|cadeau|プレゼント/贈り物|プレゼント/おくりもの
 旅行|travel/trip|voyage|旅行|りょこう
@@ -69,9 +76,11 @@ const parse=t=>t.split("\n").map(l=>l.split(/[|｜]/).map(s=>s.trim())).filter(a
 const words=()=>[...new Map([...parse(BASE),...data.custom].map(w=>[w.zh,w])).values()];
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const mix=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]);
-const forms=(w,skip)=>ALL.filter(l=>l[0]!=skip).flatMap(([k,name,code])=>w[k].split("/").map(t=>({t:t.trim(),name,code})));
+const forms=(w,skip)=>ALL.filter(l=>l[0]!=skip).flatMap(([k,name,code])=>w[k].split("/").map(t=>({t:t.trim(),name,code,zh:w.zh})));
 const app=document.getElementById("app");
-let queue=[],q,done=false,total=0;
+let queue=[],q,done=false,total=0,kanaOn=false;
+const hira=s=>s.replace(/\s/g,"").replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-96));
+function mark(o,type){data.errs||={};const k=o.name+"|"+o.t,e=data.errs[k]||={t:o.t,name:o.name,zh:o.zh,miss:0,bad:0};e[type]++}
 function say(t,code){if(!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=code;speechSynthesis.speak(u)}
 const card=w=>`<div class="word"><b>${esc(w.zh)}</b>${LANG.map(([k,n,c])=>`<div class="row"><span><small>${n}</small> ${esc(w[k])}${k=="ja"&&w.kana&&w.kana!=w.ja?`（${esc(w.kana)}）`:""}</span><button data-say="${esc(k=="ja"&&w.kana?w.kana.split("/")[0]:w[k].split("/")[0])}" data-code="${c}" aria-label="${n}发音">🔊</button></div>`).join("")}</div>`;
 function start(){
@@ -87,18 +96,39 @@ function next(){
  const right=forms(w,from),used=new Set(right.map(f=>f.t.toLowerCase()));
  const wrong=mix(words().filter(x=>x.zh!=w.zh&&!x[from].split("/").some(t=>mine.includes(t))).flatMap(x=>forms(x,from))).filter(f=>!used.has(f.t.toLowerCase())&&used.add(f.t.toLowerCase())).slice(0,Math.max(3,8-right.length));
  q={w,opts:mix([...right.map(f=>({...f,ok:true})),...wrong])};
- app.innerHTML=`<p>${fname}　选出所有正确答案　还剩 ${queue.length+1} 题</p><h1>${esc(mine.join(" / "))}</h1><p><button data-say="${esc(from=="ja"&&w.kana?w.kana.split("/")[0]:mine[0])}" data-code="${code}" aria-label="发音">🔊</button></p><div class="grid">${q.opts.map((o,i)=>`<button class="opt" data-i="${i}" aria-pressed="false">${esc(o.t)}<small>${o.name}</small></button>`).join("")}</div><button class="go" id="check" disabled>确认答案</button><div id="after"></div>`;
+ app.innerHTML=`<p>${fname}　选出所有正确答案　还剩 ${queue.length+1} 题</p><h1>${esc(mine.join(" / "))}</h1><p><button data-say="${esc(from=="ja"&&w.kana?w.kana.split("/")[0]:mine[0])}" data-code="${code}" aria-label="发音">🔊</button></p><div class="grid">${q.opts.map((o,i)=>`<button class="opt" data-i="${i}" aria-pressed="false">${esc(o.t)}<small>${o.name}</small></button>`).join("")}</div><button id="kt" aria-pressed="false"></button><input id="kana" placeholder="用平假名写出日语读音" autocapitalize="off" autocorrect="off" hidden><div id="after"></div><button class="go" id="check" disabled>确认答案</button>`;
  const btns=[...app.querySelectorAll(".opt")],check=document.getElementById("check");
- btns.forEach(b=>b.onclick=()=>{if(done){const o=q.opts[b.dataset.i];say(o.t,o.code);return}b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!="true");check.disabled=!btns.some(x=>x.getAttribute("aria-pressed")=="true")});
+ const readings=(w.kana||(/^[\u3040-\u30ff\/]+$/.test(w.ja)?w.ja:"")).split("/").filter(Boolean);
+ const kana=document.getElementById("kana"),kt=document.getElementById("kt");
+ const ready=()=>check.disabled=!btns.some(x=>x.getAttribute("aria-pressed")=="true")||(!kana.hidden&&!kana.value.trim());
+ const sync=()=>{kana.hidden=!kanaOn||!readings.length;kt.hidden=!readings.length;kt.textContent="假名输入："+(kanaOn?"开":"关");kt.setAttribute("aria-pressed",kanaOn);ready()};
+ kt.onclick=()=>{kanaOn=!kanaOn;sync()};kana.oninput=ready;sync();
+ btns.forEach(b=>b.onclick=()=>{if(done){const o=q.opts[b.dataset.i];say(o.t,o.code);return}b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!="true");ready()});
  check.onclick=()=>{
   if(done){next();scrollTo(0,0);return}
-  done=true;let all=true;
-  btns.forEach(b=>{const o=q.opts[b.dataset.i],picked=b.getAttribute("aria-pressed")=="true";if(picked!=!!o.ok)all=false;if(o.ok||picked){b.classList.add(o.ok?"ok":"no");b.querySelector("small").textContent=o.name+(o.ok?(picked?"　✓ 选对":"　漏选"):"　✗ 选错")}});
+  done=true;const notes=[];
+  btns.forEach(b=>{const o=q.opts[b.dataset.i],picked=b.getAttribute("aria-pressed")=="true";
+   if(picked&&o.ok){b.classList.add("ok");return}
+   if(!picked&&!o.ok)return;
+   const type=o.ok?"miss":"bad";mark(o,type);b.classList.add("no");
+   b.querySelector("small").textContent=o.name+(o.ok?"　漏选":"　选错");
+   notes.push(`<div class="row"><span>${o.ok?"漏了":"错选"} <b>${esc(o.t)}</b><small>（${o.name}）</small></span><span>${esc(o.zh)}</span></div>`)});
+  if(!kana.hidden&&!readings.map(hira).includes(hira(kana.value))){
+   mark({t:w.ja,name:"日语假名",zh:w.zh},"bad");
+   notes.push(`<div class="row"><span>假名写错：你写的是 ${esc(kana.value)}</span><b>${esc(readings.join(" / "))}</b></div>`)}
+  const all=!notes.length;
   const level=all?Math.min((data.prog[w.zh]?.level||0)+1,5):0;
   data.prog[w.zh]={level,due:Date.now()+[0,1,2,4,7,15][level]*864e5};save();
   if(!all&&!w.retry)queue.push({...w,retry:true});
-  check.textContent="下一题";document.getElementById("after").innerHTML=card(w);
+  kt.hidden=true;kana.disabled=true;
+  if(all){app.querySelector(".grid").hidden=true;kana.hidden=true}
+  check.textContent="下一题";check.disabled=false;
+  document.getElementById("after").innerHTML=all?`<div class="tick" role="img" aria-label="全部正确">✓</div>`:`<div class="word">${notes.join("")}</div>${card(w)}`;
  };
+}
+function wrong(){
+ const list=Object.values(data.errs||{}).sort((a,b)=>b.miss+b.bad-a.miss-a.bad);
+ app.innerHTML=list.length?`<p>共 ${list.length} 个词，错得最多的在前面</p><div class="word">${list.map(e=>`<div class="row"><span><b>${esc(e.t)}</b><small>（${esc(e.name)}）${esc(e.zh)}</small></span><small>漏 ${Number(e.miss)} 次　错 ${Number(e.bad)} 次</small></div>`).join("")}</div>`:"<p>还没有错题。去练几题，漏选和错选会记在这里</p>";
 }
 function dict(){
  app.innerHTML=`<input id="s" type="search" placeholder="搜中文、English、Français、日本語"><details id="more"><summary>我的词库：添加、备份</summary><div id="mine"></div></details><div id="list"></div>`;
@@ -120,7 +150,7 @@ function tr(){
  x.oninput=to.onchange=link;link();
  document.getElementById("y").onclick=()=>{navigator.clipboard?.writeText(x.value).catch(()=>{})};
 }
-function show(tab){document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-current",b.dataset.tab==tab?"page":"false"));({quiz:start,dict,tr})[tab]();scrollTo(0,0)}
+function show(tab){document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-current",b.dataset.tab==tab?"page":"false"));({quiz:start,dict,tr,wrong})[tab]();scrollTo(0,0)}
 document.addEventListener("click",e=>{const s=e.target.closest("[data-say]");if(s)say(s.dataset.say,s.dataset.code);const t=e.target.closest("[data-tab]");if(t)show(t.dataset.tab)});
 show("quiz");
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
